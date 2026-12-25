@@ -96,8 +96,10 @@ const C = {
   snow: [0.88, 0.93, 1.0],
   trunkD: [0.17, 0.10, 0.05], trunkL: [0.35, 0.22, 0.10],
   star: [1.0, 0.86, 0.42],
-  orn: [[0.90, 0.11, 0.17], [0.96, 0.76, 0.26], [0.16, 0.34, 0.86], [0.86, 0.86, 0.92], [0.80, 0.16, 0.52], [0.18, 0.62, 0.42]],
-  lights: [[1.0, 0.86, 0.55], [1.0, 0.33, 0.33], [0.42, 1.0, 0.52], [0.42, 0.62, 1.0], [1.0, 0.52, 0.92]],
+  orn: [[0.74, 0.08, 0.13], [0.96, 0.76, 0.26], [0.95, 0.93, 0.86], [0.08, 0.32, 0.16], [0.55, 0.10, 0.22]],
+  lights: [[1.0, 0.91, 0.62], [1.0, 0.83, 0.44], [1.0, 0.96, 0.78], [1.0, 0.87, 0.52]],   // warm white + yellow only
+  boxRed: [0.72, 0.07, 0.12], boxGreen: [0.07, 0.30, 0.14], boxCream: [0.94, 0.90, 0.82], boxGold: [0.86, 0.68, 0.30],
+  ribGold: [1.0, 0.86, 0.42], ribWhite: [0.96, 0.95, 0.92], ribCream: [0.96, 0.93, 0.84],
 };
 
 function shade(c, n, ao, gloss, shine) {
@@ -108,7 +110,7 @@ function shade(c, n, ao, gloss, shine) {
 }
 
 // ---------- tree shape ----------
-const Rmax = 1.32, TREE_H = 3.9, TOP = 2.05, BASE = TOP - TREE_H, NT = 7;
+const Rmax = 0.96, TREE_H = 4.05, TOP = 2.1, BASE = TOP - TREE_H, NT = 8, GROUND = BASE - 0.08;
 function tierRadius(u) {                                    // u: 0 at the tip, 1 at the skirt
   const seg = u * NT, tf = seg - Math.floor(seg), flare = Math.pow(tf, 0.62);
   return Rmax * Math.pow(u, 0.92) * (0.46 + 0.6 * flare);
@@ -190,6 +192,37 @@ function addStar() {
   }
 }
 
+// a wrapped gift box with a crossed ribbon and a bow, resting on the ground
+function addPresent(cx, cz, w, h, d, rot, boxCol, ribCol) {
+  const cr = Math.cos(rot), sr = Math.sin(rot), hw = w / 2, hh = h / 2, hd = d / 2;
+  const cy = GROUND + hh;
+  const toWorld = (lx, ly, lz) => [cx + cr * lx + sr * lz, cy + ly, cz - sr * lx + cr * lz];
+  const rotN = n => [cr * n[0] + sr * n[2], n[1], -sr * n[0] + cr * n[2]];
+  for (let i = 0; i < 9000; i++) {
+    const a = rnd(-1, 1), b = rnd(-1, 1), f = Math.floor(rand() * 6);
+    let lx, ly, lz, n;
+    if (f === 0) { lx = hw; ly = hh * a; lz = hd * b; n = [1, 0, 0]; }
+    else if (f === 1) { lx = -hw; ly = hh * a; lz = hd * b; n = [-1, 0, 0]; }
+    else if (f === 2) { lx = hw * a; ly = hh; lz = hd * b; n = [0, 1, 0]; }
+    else if (f === 3) { lx = hw * a; ly = -hh; lz = hd * b; n = [0, -1, 0]; }
+    else if (f === 4) { lx = hw * a; ly = hh * b; lz = hd; n = [0, 0, 1]; }
+    else { lx = hw * a; ly = hh * b; lz = -hd; n = [0, 0, -1]; }
+    const wn = rotN(n);
+    const onRib = (Math.abs(lz) < hd * 0.11 || Math.abs(lx) < hw * 0.11) && f !== 3;  // crossed ribbon
+    let c, lift = 0;
+    if (onRib) { c = shade(ribCol, wn, 0.82, 44, 0.5); lift = 0.004; }
+    else c = shade(boxCol, wn, 0.74, 16, 0.14);
+    const p = toWorld(lx + wn[0] * lift, ly + wn[1] * lift, lz + wn[2] * lift);
+    push(p, p, c, rand(), 0.03, 0);
+  }
+  for (let i = 0; i < 1500; i++) {                              // bow on top
+    const s = rand() < 0.5 ? -1 : 1, th = rand() * TAU, aa = 0.5 - 0.5 * Math.cos(th);
+    const lx = s * (0.02 + 0.075 * aa) * w, ly = hh + (0.02 + 0.05 * Math.sin(th) * (0.4 + 0.6 * aa)) * h, lz = 0.05 * Math.sin(th) * d;
+    const p = toWorld(lx, ly, lz);
+    push(p, p, shade(ribCol, [0.2, 1, 0.2], 1, 44, 0.5), rand(), 0.03, 0);
+  }
+}
+
 function buildScene() {
   addTrunk();
   addFoliage(172000);
@@ -202,6 +235,12 @@ function buildScene() {
     orn.push([Math.cos(ang) * r, treeYat(u) - 0.05, Math.sin(ang) * r, rnd(0.07, 0.1), C.orn[i % C.orn.length]]);
   }
   orn.forEach(o => addOrnament(o[0], o[1], o[2], o[3], o[4]));
+  // gifts under the tree
+  addPresent(-0.42, 0.18, 0.56, 0.42, 0.52, 0.30, C.boxRed, C.ribGold);
+  addPresent(0.40, 0.26, 0.44, 0.50, 0.42, -0.42, C.boxGreen, C.ribCream);
+  addPresent(0.04, 0.54, 0.36, 0.30, 0.36, 0.12, C.boxCream, C.ribGold);
+  addPresent(-0.12, -0.38, 0.48, 0.34, 0.42, 0.62, C.boxGold, C.ribWhite);
+  addPresent(0.66, -0.06, 0.30, 0.28, 0.30, 0.22, C.boxRed, C.ribWhite);
   addStar();
 }
 
