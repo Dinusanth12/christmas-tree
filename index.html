@@ -193,9 +193,9 @@ function addStar() {
 }
 
 // a wrapped gift box with a crossed ribbon and a bow, resting on the ground
-function addPresent(cx, cz, w, h, d, rot, boxCol, ribCol) {
+function addPresent(cx, cz, w, h, d, rot, boxCol, ribCol, baseY) {
   const cr = Math.cos(rot), sr = Math.sin(rot), hw = w / 2, hh = h / 2, hd = d / 2;
-  const cy = GROUND + hh;
+  const cy = (baseY === undefined ? GROUND : baseY) + hh;
   const toWorld = (lx, ly, lz) => [cx + cr * lx + sr * lz, cy + ly, cz - sr * lx + cr * lz];
   const rotN = n => [cr * n[0] + sr * n[2], n[1], -sr * n[0] + cr * n[2]];
   for (let i = 0; i < 9000; i++) {
@@ -235,12 +235,14 @@ function buildScene() {
     orn.push([Math.cos(ang) * r, treeYat(u) - 0.05, Math.sin(ang) * r, rnd(0.07, 0.1), C.orn[i % C.orn.length]]);
   }
   orn.forEach(o => addOrnament(o[0], o[1], o[2], o[3], o[4]));
-  // gifts under the tree
-  addPresent(-0.42, 0.18, 0.56, 0.42, 0.52, 0.30, C.boxRed, C.ribGold);
-  addPresent(0.40, 0.26, 0.44, 0.50, 0.42, -0.42, C.boxGreen, C.ribCream);
-  addPresent(0.04, 0.54, 0.36, 0.30, 0.36, 0.12, C.boxCream, C.ribGold);
-  addPresent(-0.12, -0.38, 0.48, 0.34, 0.42, 0.62, C.boxGold, C.ribWhite);
-  addPresent(0.66, -0.06, 0.30, 0.28, 0.30, 0.22, C.boxRed, C.ribWhite);
+  // gifts ringed around the base, clear of the skirt (which flares to ~1.0)
+  addPresent(1.106, 0.516, 0.56, 0.42, 0.50, 0.35, C.boxRed, C.ribGold);           // big red, front-right
+  addPresent(1.106, 0.516, 0.30, 0.26, 0.28, -0.42, C.boxCream, C.ribGold, GROUND + 0.42);  // small cream stacked on it
+  addPresent(0.233, 1.320, 0.46, 0.48, 0.44, -0.50, C.boxGreen, C.ribCream);       // tall green, back
+  addPresent(-1.091, 0.630, 0.50, 0.36, 0.46, 0.25, C.boxGold, C.ribWhite);        // gold, back-left
+  addPresent(-1.124, -0.524, 0.44, 0.44, 0.42, 0.50, C.boxRed, C.ribWhite);        // red, left
+  addPresent(-0.229, -1.300, 0.48, 0.34, 0.44, -0.30, C.boxCream, C.ribGold);      // wide cream, front-left
+  addPresent(0.905, -0.905, 0.46, 0.40, 0.46, 0.40, C.boxGreen, C.ribGold);        // green/gold, front-right
   addStar();
 }
 
