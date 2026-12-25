@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>for alyssa</title>
+<meta name="theme-color" content="#04060f">
+<meta property="og:title" content="Merry Christmas, Alyssa">
+<meta property="og:image" content="https://dinusanth12.github.io/christmas-tree/preview.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#04060f;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas:active{cursor:grabbing}
+  .serif{font-family:"Cormorant Garamond",Georgia,"Times New Roman",serif}
+  #intro{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;
+         color:#fff4d8;text-align:center;transition:opacity 1.4s ease,transform 2.6s ease}
+  #intro .to{font-style:italic;font-weight:500;font-size:clamp(44px,12vw,76px);letter-spacing:.01em;opacity:0;
+             text-shadow:0 0 22px rgba(255,205,110,.6),0 0 64px rgba(255,180,70,.3);animation:rise 2.4s ease .4s forwards}
+  #intro .tap{margin-top:22px;font:500 11px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.38em;text-transform:uppercase;
+              color:rgba(236,240,255,.75);opacity:0;animation:fadein 1.6s ease 1.8s forwards,breathe 2.8s ease-in-out 3.4s infinite}
+  #intro.gone{opacity:0;transform:scale(1.08)}
+  #note{position:fixed;left:0;right:0;bottom:max(5.5vh,calc(env(safe-area-inset-bottom) + 22px));text-align:center;pointer-events:none;
+        color:#fff4d8;opacity:0;transform:translateY(12px);transition:opacity 3.2s ease,transform 3.2s ease}
+  #note.on{opacity:1;transform:none}
+  #note .to{font-style:italic;font-weight:500;font-size:clamp(32px,8.6vw,52px);line-height:1.1;
+            text-shadow:0 0 20px rgba(255,205,110,.55),0 0 50px rgba(255,180,70,.25)}
+  #note .msg{margin-top:8px;font-size:clamp(18px,4.9vw,24px);color:#eaf0ff;letter-spacing:.02em;padding:0 24px;
+             text-shadow:0 0 14px rgba(150,190,255,.4)}
+  #hint{position:fixed;left:0;right:0;top:max(16px,env(safe-area-inset-top));text-align:center;pointer-events:none;
+        font:500 10px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.3em;text-transform:uppercase;
+        color:rgba(228,236,255,.5);opacity:0;transition:opacity 2s ease}
+  #hint.on{opacity:1}
+  @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+  @keyframes fadein{to{opacity:1}}
+  @keyframes breathe{0%,100%{opacity:.8}50%{opacity:.28}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="intro" class="serif"><div class="to">for Alyssa</div><div class="tap">tap to light the tree</div></div>
+<!-- Personal note: edit the two lines below. -->
+<div id="note" class="serif"><div class="to">Merry Christmas &#127876;</div><div class="msg">our first one together &#10084;&#65039;</div></div>
+<div id="hint">drag to turn the tree</div>
+<script>
+(function () {
+'use strict';
+const TAU = Math.PI * 2;
+const Q = new URLSearchParams(location.search);
+const cv = document.getElementById('gl');
+const introEl = document.getElementById('intro'), noteEl = document.getElementById('note'), hintEl = document.getElementById('hint');
+const gl = cv.getContext('webgl', { antialias: true, alpha: false, powerPreference: 'high-performance',
+                                    preserveDrawingBuffer: Q.has('shot') });
+if (!gl) { introEl.classList.add('gone'); noteEl.classList.add('on'); return; }
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const OG = Q.has('og');
+if (OG) { introEl.style.display = 'none'; noteEl.style.display = 'none'; hintEl.style.display = 'none'; }
+
+// ---------- small maths ----------
+let _s = 20261224;
+const rand = () => (_s = (_s * 1664525 + 1013904223) >>> 0) / 4294967296;
+const rnd = (a, b) => a + rand() * (b - a);
+const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
+const smooth = (a, b, x) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const scl = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
+const neg = a => [-a[0], -a[1], -a[2]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const LIGHT = norm([-0.35, 0.65, 0.72]), HV = norm([LIGHT[0], LIGHT[1], LIGHT[2] + 1]);
+
+// ---------- point store: open pos, closed pos, colour, (seed, order, bloom delay) ----------
+const STRIDE = 12;
+let D = new Float32Array(420000 * STRIDE), N = 0;
+function push(p, pc, c, seed, ord, bd) {
+  if ((N + 1) * STRIDE > D.length) { const nd = new Float32Array((D.length * 1.4 | 0) + STRIDE); nd.set(D); D = nd; }
+  const o = N * STRIDE;
+  D[o] = p[0]; D[o + 1] = p[1]; D[o + 2] = p[2];
+  D[o + 3] = pc[0]; D[o + 4] = pc[1]; D[o + 5] = pc[2];
+  D[o + 6] = c[0]; D[o + 7] = c[1]; D[o + 8] = c[2];
+  D[o + 9] = seed; D[o + 10] = ord; D[o + 11] = bd;
+  N++;
+}
+
+// ---------- Christmas palette ----------
+const C = {
+  needD: [0.03, 0.15, 0.06], needM: [0.08, 0.29, 0.11], needL: [0.21, 0.46, 0.18], needTip: [0.46, 0.63, 0.30],
+  snow: [0.88, 0.93, 1.0],
+  trunkD: [0.17, 0.10, 0.05], trunkL: [0.35, 0.22, 0.10],
+  star: [1.0, 0.86, 0.42],
+  orn: [[0.90, 0.11, 0.17], [0.96, 0.76, 0.26], [0.16, 0.34, 0.86], [0.86, 0.86, 0.92], [0.80, 0.16, 0.52], [0.18, 0.62, 0.42]],
+  lights: [[1.0, 0.86, 0.55], [1.0, 0.33, 0.33], [0.42, 1.0, 0.52], [0.42, 0.62, 1.0], [1.0, 0.52, 0.92]],
+};
+
+function shade(c, n, ao, gloss, shine) {
+  const diff = Math.max(0, dot(n, LIGHT));
+  const sp = Math.pow(Math.max(0, dot(n, HV)), gloss) * shine;
+  const k = (0.42 + 0.70 * diff) * ao * (0.93 + 0.14 * rand());
+  return [Math.min(1, c[0] * k + sp), Math.min(1, c[1] * k + sp), Math.min(1, c[2] * k + sp)];
+}
+
+// ---------- tree shape ----------
+const Rmax = 1.32, TREE_H = 3.9, TOP = 2.05, BASE = TOP - TREE_H, NT = 7;
+function tierRadius(u) {                                    // u: 0 at the tip, 1 at the skirt
+  const seg = u * NT, tf = seg - Math.floor(seg), flare = Math.pow(tf, 0.62);
+  return Rmax * Math.pow(u, 0.92) * (0.46 + 0.6 * flare);
+}
+function tierDroop(u) { const seg = u * NT; return Math.pow(seg - Math.floor(seg), 0.62); }
+function treeYat(u) { return TOP - u * TREE_H - tierDroop(u) * 0.15; }
+
+function addFoliage(n) {
+  for (let i = 0; i < n; i++) {
+    const u = Math.pow(rand(), 0.7);                        // denser toward the base
+    const th = rand() * TAU;
+    const Rt = tierRadius(u);
+    const rr = Rt * (0.32 + 0.68 * Math.pow(rand(), 0.5));  // fill the body, bias to the surface
+    const outx = Math.cos(th), outz = Math.sin(th);
+    const sl = Math.pow(rand(), 1.4) * 0.07;                // short needle sprig, out and down
+    const px = outx * (rr + sl * 0.7) + rnd(-0.012, 0.012);
+    const pz = outz * (rr + sl * 0.7) + rnd(-0.012, 0.012);
+    const py = treeYat(u) - sl * 0.9 + rnd(-0.02, 0.02);
+    const nrm = norm([outx * 0.85, 0.55, outz * 0.85]);
+    const edge = clamp(rr / (Rt + 1e-3));                   // 0 inside, 1 at the branch tips
+    let c = mix3(C.needD, C.needM, clamp(smooth(0, 0.6, edge) + 0.2 * rand()));
+    c = mix3(c, C.needL, smooth(0.45, 1.0, edge) * 0.85);
+    c = mix3(c, C.needTip, Math.pow(edge, 2) * 0.55 * rand());
+    if (edge > 0.66 && rand() < 0.085) c = mix3(c, C.snow, rnd(0.45, 0.85));   // dusting of snow on the tips
+    c = shade(c, nrm, 0.58 + 0.42 * edge, 14, 0.10);
+    push([px, py, pz], [px, py, pz], c, rand(), 0.05 + 0.2 * (1 - u), 0);      // skirt assembles first
+  }
+}
+
+function addTrunk() {
+  for (let i = 0; i < 6500; i++) {
+    const t = rand(), y = BASE - 0.12 + t * 0.6, r = 0.14 * (1 - 0.18 * t);
+    const th = rand() * TAU, n = [Math.cos(th), 0, Math.sin(th)];
+    const p = [n[0] * r, y, n[2] * r];
+    const c = shade(mix3(C.trunkD, C.trunkL, 0.3 + 0.35 * rand()), n[2] < 0 ? neg(n) : n, 1, 18, 0.08);
+    push(p, p, c, rand(), 0.02, 0);
+  }
+}
+
+function addOrnament(cx, cy, cz, rad, col) {
+  for (let i = 0; i < 1100; i++) {
+    const th = rand() * TAU, ph = Math.acos(rnd(-1, 1));
+    const sx = Math.sin(ph) * Math.cos(th), sy = Math.cos(ph), sz = Math.sin(ph) * Math.sin(th);
+    const p = [cx + sx * rad, cy + sy * rad, cz + sz * rad];
+    const c = shade(col, [sx, sy, sz], 0.7, 48, 0.6);       // glossy bauble
+    push(p, p, c, rand(), 0.4, 0);
+  }
+  for (let i = 0; i < 120; i++) {                            // little gold cap
+    const th = rand() * TAU, h = rand();
+    const p = [cx + Math.cos(th) * 0.018, cy + rad + h * 0.035, cz + Math.sin(th) * 0.018];
+    push(p, p, shade(C.star, [0, 1, 0], 1, 30, 0.4), rand(), 0.4, 0);
+  }
+}
+
+function addLights() {
+  const turns = 11, M = 210;
+  for (let i = 0; i < M; i++) {
+    const u = 0.07 + 0.9 * (i / M), ang = (i / M) * turns * TAU;
+    const r = tierRadius(u) * 0.96 + 0.03;
+    const x = Math.cos(ang) * r, z = Math.sin(ang) * r, y = treeYat(u) + 0.015;
+    const col = C.lights[i % C.lights.length];
+    for (let k = 0; k < 34; k++) {
+      const j = 0.013;
+      const p = [x + rnd(-j, j), y + rnd(-j, j), z + rnd(-j, j)];
+      push(p, p, col.map(v => Math.min(1, v * rnd(0.88, 1.12))), rand(), 0.46, 0);  // bright: blooms in the glow pass
+    }
+  }
+}
+
+function addStar() {
+  const cx = 0, cy = TOP + 0.26, cz = 0, R = 0.48, rin = 0.19, thick = 0.075;
+  for (let i = 0; i < 13000; i++) {
+    const a = rand() * TAU, tf = (((a - Math.PI / 2) * 5 / TAU) % 1 + 1) % 1, tri = Math.abs(1 - 2 * tf);
+    const maxR = rin + (R - rin) * tri, rr = maxR * Math.sqrt(rand()), taper = 1 - rr / R;
+    const z = rnd(-thick, thick) * taper;
+    const p = [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, cz + z];
+    const c = C.star.map(v => Math.min(1, v * (0.9 + 0.5 * (1 - rr / R))));         // brighter at the core
+    push(p, p, c, rand(), 0.5, 0);
+  }
+}
+
+function buildScene() {
+  addTrunk();
+  addFoliage(172000);
+  addLights();
+  // baubles scattered over the branch tips
+  const orn = [];
+  for (let i = 0; i < 30; i++) {
+    const u = rnd(0.16, 0.95), ang = rand() * TAU, Rt = tierRadius(u);
+    const r = Rt * rnd(0.82, 1.0) + 0.04;
+    orn.push([Math.cos(ang) * r, treeYat(u) - 0.05, Math.sin(ang) * r, rnd(0.07, 0.1), C.orn[i % C.orn.length]]);
+  }
+  orn.forEach(o => addOrnament(o[0], o[1], o[2], o[3], o[4]));
+  addStar();
+}
+
+// ---------- shaders ----------
+const VS_MAIN = `
+attribute vec3 aPos, aCls, aCol, aS;
+uniform mat3 uR;
+uniform float uT, uF, uAsp, uOff, uOffX, uPs, uForm, uBloom, uGlow;
+varying vec3 vC;
+vec3 hash3(float p){
+  vec3 p3 = fract(vec3(p) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xxy + p3.yzz) * p3.zyx);
+}
+vec3 flow(vec3 p, float t){
+  return vec3(sin(p.y*1.9 + t*0.55) + 0.6*sin(p.z*3.1 + p.x*1.3 + t*0.37),
+              sin(p.x*2.2 + t*0.47 + 1.7) + 0.6*sin(p.z*2.7 - t*0.41 + p.y*0.9),
+              sin(p.x*2.9 + p.y*1.1 + t*0.43) + 0.6*sin(p.y*2.5 - t*0.52));
+}
+vec3 rotY(vec3 p, float a){ float c = cos(a), s = sin(a); return vec3(c*p.x + s*p.z, p.y, -s*p.x + c*p.z); }
+void main(){
+  // each grain condenses out of the dark in order (trunk and skirt first, lights and star last)
+  float f = clamp((uForm - aS.y * 0.7) / 0.3, 0.0, 1.0);
+  if (f <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vC = vec3(0.0); return; }
+  float fe = 1.0 - (1.0 - f) * (1.0 - f) * (1.0 - f);
+  vec3 h = hash3(aS.x * 7919.0 + 0.5) - 0.5;
+  vec3 p = aPos + (h * 0.8 + vec3(0.0, -0.1, 0.0)) * (1.0 - fe);
+  p = rotY(p - vec3(0.0, 0.0, -0.2), (1.0 - fe) * 0.35) + vec3(0.0, 0.0, -0.2);
+  float settle = fe * fe;
+  p += 0.012 * settle * flow(p, uT) + 0.004 * settle * flow(p * 3.7 + 4.0, uT * 1.9);
+  vec3 q = uR * p;
+  float w = 6.0 - q.z;
+  gl_Position = vec4((q.x + uOffX) * uF / uAsp, (q.y + uOff) * uF, -q.z * 0.1 * w, w);
+  float fly = sin(3.14159 * f);
+  gl_PointSize = max(1.0, uPs / w * (1.0 + 0.4 * fly)) * uGlow;
+  vC = aCol * (0.15 + 0.85 * smoothstep(0.0, 0.6, f)) * (1.0 + 0.45 * fly);
+  if (uGlow > 1.5) vC *= 1.0 - 0.8 * fly;                  // no white flare while grains fly in
+}`;
+const FS_MAIN = `
+precision mediump float;
+varying vec3 vC;
+uniform float uMode, uGlowA;
+void main(){
+  vec2 d = gl_PointCoord - 0.5;
+  float r2 = dot(d, d) * 4.0;
+  if (r2 > 1.0) discard;
+  if (uMode < 0.5) gl_FragColor = vec4(vC * (1.0 - 0.15 * r2), 1.0);
+  else gl_FragColor = vec4(vC * max(exp(-r2 * 4.0) - 0.0183, 0.0) * uGlowA, 1.0);
+}`;
+const VS_STAR = `
+attribute vec2 aP; attribute vec3 aC; attribute vec2 aM;
+uniform float uT, uDpr, uFade, uTw; uniform vec2 uPar;
+varying vec3 vC;
+void main(){
+  gl_Position = vec4(aP + uPar * (0.4 + aM.x * 0.15), 0.0, 1.0);
+  float tw = mix(1.0, 0.6 + 0.4 * sin(uT * (0.7 + fract(aM.y * 13.7) * 2.3) + aM.y * 6.2832), uTw);
+  gl_PointSize = aM.x * uDpr * (0.85 + 0.3 * tw) * 3.0;
+  vC = aC * tw * uFade;
+}`;
+const VS_MOTE = `
+attribute vec3 aB; attribute vec3 aC; attribute vec2 aM;
+uniform mat3 uR; uniform float uT, uF, uAsp, uOff, uOffX, uDpr, uA;
+varying vec3 vC;
+void main(){
+  float ph = aM.x;
+  vec3 p = aB;
+  p.y = 2.7 - mod(aB.y - aB.x + uT * (0.08 + 0.1 * fract(ph * 7.3)) + 5.6, 5.6);  // snow falls down
+  p.x += 0.18 * sin(uT * 0.3 + ph * 6.2832);
+  p.z += 0.12 * cos(uT * 0.24 + ph * 4.0);
+  float edge = smoothstep(-2.9, -2.2, p.y) * (1.0 - smoothstep(1.9, 2.6, p.y));
+  float tw = 0.5 + 0.5 * pow(0.5 + 0.5 * sin(uT * (0.9 + 1.3 * fract(ph * 3.1)) + ph * 40.0), 2.0);
+  vec3 q = uR * p;
+  float w = 6.0 - q.z;
+  gl_Position = vec4((q.x + uOffX) * uF / uAsp, (q.y + uOff) * uF, -q.z * 0.1 * w, w);
+  gl_PointSize = aM.y * uDpr * 13.0 / w;
+  vC = aC * tw * edge * uA;
+}`;
+const FS_GLOW = `
+precision mediump float;
+varying vec3 vC;
+void main(){
+  vec2 d = gl_PointCoord - 0.5;
+  float r2 = dot(d, d) * 4.0;
+  if (r2 > 1.0) discard;
+  gl_FragColor = vec4(vC * (exp(-r2 * 9.0) + 0.12 * exp(-r2 * 2.5)), 1.0);
+}`;
+const VS_SKY = `attribute vec2 aQ; varying vec2 vU; void main(){ vU = aQ; gl_Position = vec4(aQ, 0.0, 1.0); }`;
+const FS_SKY = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 vU;
+uniform float uAsp, uFade; uniform vec2 uPar;
+void main(){
+  vec2 p = vec2(vU.x * uAsp, vU.y) + uPar * 0.2;
+  vec2 a = p - vec2(0.0, 0.1), b = p - vec2(-0.8, 0.85), c = p - vec2(0.85, -0.6);
+  vec3 col = vec3(0.016, 0.040, 0.095) * exp(-dot(a, a) * 0.9)
+           + vec3(0.030, 0.045, 0.085) * exp(-dot(b, b) * 2.1)
+           + vec3(0.040, 0.030, 0.075) * exp(-dot(c, c) * 2.5)
+           + vec3(0.010, 0.018, 0.040);
+  float n = fract(sin(dot(mod(gl_FragCoord.xy, 512.0), vec2(12.9898, 78.233))) * 43758.5453);
+  gl_FragColor = vec4(col * uFade + (n - 0.5) / 255.0, 1.0);
+}`;
+
+function program(vs, fs) {
+  const mk = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const loc = {}, u = {};
+  for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_ATTRIBUTES); i < n; i++) { const a = gl.getActiveAttrib(p, i); loc[a.name] = gl.getAttribLocation(p, a.name); }
+  for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  return { p, loc, u };
+}
+const PM = program(VS_MAIN, FS_MAIN), PS = program(VS_STAR, FS_GLOW), PO = program(VS_MOTE, FS_GLOW), PK = program(VS_SKY, FS_SKY);
+const MAXA = gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+function bindAttrs(P, buffer, layout, stride) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  for (let i = 0; i < MAXA; i++) gl.disableVertexAttribArray(i);
+  for (const [name, size, off] of layout) {
+    const l = P.loc[name]; if (l === undefined || l < 0) continue;
+    gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride * 4, off * 4);
+  }
+}
+function mkbuf(data, usage) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, usage || gl.STATIC_DRAW); return b; }
+const L_MAIN = [['aPos', 3, 0], ['aCls', 3, 3], ['aCol', 3, 6], ['aS', 3, 9]];
+const L_STAR = [['aP', 2, 0], ['aC', 3, 2], ['aM', 2, 5]];
+const L_MOTE = [['aB', 3, 0], ['aC', 3, 3], ['aM', 2, 6]];
+
+// ---------- sky: winter stars, falling snow, the odd shooting star ----------
+const SKY = mkbuf(new Float32Array([-1, -1, 3, -1, -1, 3]));
+const NSTAR = 1700, SD = new Float32Array(NSTAR * 7);
+for (let i = 0; i < NSTAR; i++) {
+  const r = rand(), col = r < 0.72 ? [0.80, 0.88, 1.0] : r < 0.9 ? [0.92, 0.95, 1.0] : [1.0, 0.92, 0.78], br = 0.3 + 0.7 * rand();
+  SD.set([rnd(-1.15, 1.15), rnd(-1.15, 1.15), col[0] * br, col[1] * br, col[2] * br, 0.45 + 1.6 * Math.pow(rand(), 4), rand()], i * 7);
+}
+const STARS = mkbuf(SD);
+const NMOTE = 620, MD = new Float32Array(NMOTE * 8);
+for (let i = 0; i < NMOTE; i++) {
+  const col = [rnd(0.84, 1.0), rnd(0.9, 1.0), 1.0], br = 0.5 + 0.5 * rand();   // snowflakes
+  MD.set([rnd(-2.1, 2.1), rnd(-2.9, 2.7), rnd(-1.3, 1.1), col[0] * br, col[1] * br, col[2] * br, rand(), rnd(0.6, 1.5)], i * 8);
+}
+const MOTES = mkbuf(MD);
+const NSH = 44, SHD = new Float32Array(NSH * 7), SHOOT = mkbuf(SHD, gl.DYNAMIC_DRAW);
+let shoot = null, nextShoot = 13;
+
+// ---------- view ----------
+let DPR = 1, quality = 1, BOX = null, built = false, NP = 0, NG = 0, BUF = null, GBUF = null;
+const VIEW = { F: 2, off: 0.3, offX: 0 };
+function frameScene() {
+  const Hh = innerHeight, asp = innerWidth / innerHeight;
+  const b = BOX || { x0: -1.6, x1: 1.6, y0: -2.3, y1: 2.6 };
+  const topPx = Math.max(Hh * 0.04, 16);
+  const noteTop = OG ? Hh * 0.97 : noteEl.getBoundingClientRect().top - 14;
+  const nTop = 1 - 2 * topPx / Hh, nBot = 1 - 2 * noteTop / Hh;
+  const halfH = (b.y1 - b.y0) / 2 * 1.04, cy = (b.y0 + b.y1) / 2, halfW = (b.x1 - b.x0) / 2 * 1.08;
+  const F = Math.min((nTop - nBot) / 2 * 6 / halfH, 0.96 * 6 * asp / halfW);
+  VIEW.F = F; VIEW.off = (nTop + nBot) / 2 * 6 / F - cy; VIEW.offX = -(b.x0 + b.x1) / 2;
+}
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2) * quality;
+  cv.width = Math.round(innerWidth * DPR); cv.height = Math.round(innerHeight * DPR);
+  gl.viewport(0, 0, cv.width, cv.height);
+  frameScene();
+}
+addEventListener('resize', resize); resize();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(frameScene);
+
+// ---------- input: drag to turn, pinch or scroll to zoom, tap to light ----------
+const ptrs = new Map();
+let pinch0 = 0, zoom = 1, yaw = 0, pitch = 0, vYaw = 0, vPitch = 0, lastInput = -1e9, hoverX = 0, hoverY = 0, hx = 0, hy = 0;
+const pdist = () => { const a = [...ptrs.values()]; return a.length < 2 ? 0 : Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); };
+cv.addEventListener('pointerdown', e => {
+  try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: performance.now() });
+  if (ptrs.size === 2) pinch0 = pdist();
+  vYaw = vPitch = 0; lastInput = performance.now();
+});
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId);
+  if (!p) { if (e.pointerType === 'mouse') { hoverX = e.clientX / innerWidth * 2 - 1; hoverY = e.clientY / innerHeight * 2 - 1; } return; }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 1) { const k = 3.2 / Math.max(innerWidth, 320); yaw += dx * k; pitch += dy * k * 0.7; vYaw = dx * k; vPitch = dy * k * 0.7; }
+  else if (ptrs.size === 2) { const d = pdist(); if (pinch0 > 0 && d > 0) zoom = clamp(zoom * d / pinch0, 0.8, 1.9); pinch0 = d; }
+  lastInput = performance.now();
+});
+function pointerUp(e) {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  ptrs.delete(e.pointerId);
+  if (Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 12 && performance.now() - p.t0 < 600) begin();
+  if (ptrs.size < 2) pinch0 = 0;
+  if (ptrs.size) vYaw = vPitch = 0;
+}
+cv.addEventListener('pointerup', pointerUp);
+cv.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch0 = 0; });
+cv.addEventListener('wheel', e => { e.preventDefault(); zoom = clamp(zoom * Math.exp(-e.deltaY * 0.0012), 0.8, 1.9); lastInput = performance.now(); }, { passive: false });
+addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { begin(); e.preventDefault(); } });
+
+// ---------- timeline ----------
+let started = false, wantStart = false, tStart = 0, frozen = Q.has('t') ? (parseFloat(Q.get('t')) || 0) : null;
+let noteOn = false, hintState = 0;
+function begin(offset) {
+  if (started) return;
+  if (!built) { wantStart = true; return; }
+  started = true;
+  tStart = performance.now() / 1000 - (offset !== undefined ? offset : (REDUCED ? 14 : 0));
+  introEl.classList.add('gone');
+}
+
+function build() {
+  buildScene();
+  NP = N;
+  BUF = mkbuf(D.subarray(0, N * STRIDE));
+  NG = Math.floor(N / 3);
+  const G = new Float32Array(NG * STRIDE);
+  for (let i = 0; i < NG; i++) G.set(D.subarray(i * 3 * STRIDE, i * 3 * STRIDE + STRIDE), i * STRIDE);
+  GBUF = mkbuf(G);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (let i = 0; i < N; i++) { const o = i * STRIDE, x = D[o], y = D[o + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  BOX = { x0, x1, y0, y1 };
+  D = null;
+  frameScene();
+  built = true;
+  if (frozen !== null || OG) { started = true; introEl.style.display = 'none'; }
+  else if (Q.has('bloom')) { introEl.style.display = 'none'; begin(14); }
+  else if (wantStart) begin();
+}
+
+// ---------- render loop ----------
+let last = performance.now(), perfN = 0, perfAcc = 0, perfRound = 0, glowOn = true;
+function loop(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  const clock = now / 1000;
+  const ts = frozen !== null ? frozen : OG ? 14 : started ? clock - tStart : 0;
+  if (!started && built && clock > 14) begin();
+
+  // camera: drag with inertia, drift home after a few idle seconds
+  if (!ptrs.size) {
+    yaw += vYaw; pitch += vPitch; vYaw *= 0.93; vPitch *= 0.93;
+    if (now - lastInput > 3000) { yaw *= 0.985; pitch *= 0.985; }
+  }
+  yaw = clamp(yaw, -1.15, 1.15); pitch = clamp(pitch, -0.5, 0.5);
+  hx += (hoverX - hx) * 0.04; hy += (hoverY - hy) * 0.04;
+  const sway = frozen !== null || OG ? 0 : 1;
+  const ay = yaw + sway * Math.sin(clock * 0.23) * 0.10 + hx * 0.2, ax = pitch + sway * Math.sin(clock * 0.17 + 1) * 0.04 + hy * 0.1;
+  const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+  const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
+  const asp = cv.width / cv.height, Fz = VIEW.F * zoom, par = [-ay * 0.05, ax * 0.05];
+  const tClock = frozen !== null || OG ? 10 : clock;
+
+  gl.depthMask(true); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
+  const skyFade = OG || frozen !== null ? 1 : smooth(0, 2.5, clock - 0.2);
+  gl.useProgram(PK.p); bindAttrs(PK, SKY, [['aQ', 2, 0]], 2);
+  gl.uniform1f(PK.u.uAsp, asp); gl.uniform1f(PK.u.uFade, skyFade); gl.uniform2fv(PK.u.uPar, par);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.useProgram(PS.p); bindAttrs(PS, STARS, L_STAR, 7);
+  gl.uniform1f(PS.u.uT, tClock); gl.uniform1f(PS.u.uDpr, DPR); gl.uniform1f(PS.u.uFade, skyFade);
+  gl.uniform1f(PS.u.uTw, 1); gl.uniform2fv(PS.u.uPar, par);
+  gl.drawArrays(gl.POINTS, 0, NSTAR);
+
+  if (started && frozen === null && !OG && ts > nextShoot && !shoot) {
+    const dir = rand() < 0.5 ? -1 : 1, a = rnd(0.35, 0.6);
+    shoot = { x: -dir * rnd(0.1, 0.8), y: rnd(0.55, 0.95), dx: dir * Math.cos(a), dy: -Math.sin(a), t0: ts, dur: rnd(0.9, 1.3) };
+    nextShoot = ts + rnd(10, 18);
+  }
+  if (shoot) {
+    const age = (ts - shoot.t0) / shoot.dur;
+    if (age > 1) shoot = null;
+    else {
+      const life = Math.sin(Math.PI * age), hxp = shoot.x + shoot.dx * age * 0.9 / asp * 1.6, hyp = shoot.y + shoot.dy * age * 0.9;
+      for (let i = 0; i < NSH; i++) {
+        const k = i / NSH, br = Math.pow(1 - k, 2) * life;
+        SHD.set([hxp - shoot.dx * k * 0.32 / asp * 1.6, hyp - shoot.dy * k * 0.32, br, br * 0.94, br * 0.9, 2.2 * (1 - k) + 0.4, 0], i * 7);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, SHOOT); gl.bufferSubData(gl.ARRAY_BUFFER, 0, SHD);
+      bindAttrs(PS, SHOOT, L_STAR, 7); gl.uniform1f(PS.u.uTw, 0); gl.uniform2fv(PS.u.uPar, [0, 0]);
+      gl.drawArrays(gl.POINTS, 0, NSH);
+    }
+  }
+
+  if (built && started) {
+    const uForm = clamp(ts / 4.6), uBloom = clamp((ts - 3.6) / 4.4) * 1.45;
+    gl.useProgram(PM.p);
+    gl.uniformMatrix3fv(PM.u.uR, false, R);
+    gl.uniform1f(PM.u.uT, tClock); gl.uniform1f(PM.u.uF, Fz); gl.uniform1f(PM.u.uAsp, asp);
+    gl.uniform1f(PM.u.uOff, VIEW.off); gl.uniform1f(PM.u.uOffX, VIEW.offX);
+    gl.uniform1f(PM.u.uPs, 0.0105 * Fz * cv.height); gl.uniform1f(PM.u.uForm, uForm); gl.uniform1f(PM.u.uBloom, uBloom);
+    gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.depthMask(true);
+    gl.uniform1f(PM.u.uMode, 0); gl.uniform1f(PM.u.uGlow, 1);
+    bindAttrs(PM, BUF, L_MAIN, STRIDE); gl.drawArrays(gl.POINTS, 0, NP);
+    if (glowOn) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.disable(gl.DEPTH_TEST); gl.depthMask(false);
+      gl.uniform1f(PM.u.uMode, 1); gl.uniform1f(PM.u.uGlow, 3.0); gl.uniform1f(PM.u.uGlowA, 0.04);
+      bindAttrs(PM, GBUF, L_MAIN, STRIDE); gl.drawArrays(gl.POINTS, 0, NG);
+    }
+  }
+  // falling snow: faint behind the intro, full once the tree is lit
+  const moteA = started ? Math.max(0.4, smooth(5.5, 8.5, ts)) : 0.4 * skyFade;
+  if (moteA > 0) {
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.enable(gl.DEPTH_TEST); gl.depthMask(false);
+    gl.useProgram(PO.p); bindAttrs(PO, MOTES, L_MOTE, 8);
+    gl.uniformMatrix3fv(PO.u.uR, false, R);
+    gl.uniform1f(PO.u.uT, tClock); gl.uniform1f(PO.u.uF, Fz); gl.uniform1f(PO.u.uAsp, asp);
+    gl.uniform1f(PO.u.uOff, VIEW.off); gl.uniform1f(PO.u.uOffX, VIEW.offX);
+    gl.uniform1f(PO.u.uDpr, DPR); gl.uniform1f(PO.u.uA, moteA);
+    gl.drawArrays(gl.POINTS, 0, NMOTE);
+  }
+
+  if (started && !OG) {
+    if (!noteOn && ts > 7.4) { noteOn = true; noteEl.classList.add('on'); }
+    if (frozen === null && hintState === 0 && ts > 9.5) { hintState = 1; hintEl.classList.add('on'); }
+    if (hintState === 1 && ts > 15.5) { hintState = 2; hintEl.classList.remove('on'); }
+  }
+
+  // phones that struggle: drop the glow, then the resolution
+  if (started && frozen === null && ts > 1 && perfRound < 2) {
+    perfAcc += dt; perfN++;
+    if (perfN === 90) {
+      if (perfAcc / perfN > 0.026) { if (perfRound === 0) { glowOn = false; quality = 0.75; } else quality = 0.55; resize(); }
+      perfRound++; perfN = 0; perfAcc = 0;
+    }
+  }
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+setTimeout(build, 60);
+})();
+</script>
+</body>
+</html>
